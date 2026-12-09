@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { Layout, Menu, Button, Drawer, List, Card, Avatar, Badge, Input, Select, DatePicker, Modal, Form, message } from 'antd';
+import { Layout, Menu, Button, Drawer, List, Card, Avatar, Badge, Input, Select, Modal, Form, message } from 'antd';
 import { 
   HomeOutlined, 
   ApartmentOutlined, 
@@ -122,7 +122,6 @@ const defaultRecycled = [
 
 const { Header, Sider, Content } = Layout;
 const { Option } = Select;
-const { RangePicker } = DatePicker;
 
 // AI功能相关函数
 const aiFunctions = {
@@ -170,6 +169,23 @@ const aiFunctions = {
   }
 };
 
+const matchesPropertySearch = (property, keyword) => {
+  const terms = String(keyword ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+
+  const listingType = property.propertyType || 'rent';
+  const listingTypeText = listingType === 'sell' ? '出售 卖房' : '出租 租房';
+  const values = [
+    property.title, property.address, property.community,
+    property.type, property.description, property.status,
+    property.price, property.area, property.bedrooms, property.bathrooms,
+    listingType, listingTypeText
+  ].filter(value => value !== null && value !== undefined)
+    .map(value => String(value).toLowerCase());
+
+  return terms.every(term => values.some(value => value.includes(term)));
+};
+
 function App() {
   const navigate = useNavigate();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -193,7 +209,9 @@ function App() {
   const [communityForm] = Form.useForm();
   const [customerForm] = Form.useForm();
   const [searchText, setSearchText] = useState('');
-  const [filteredProperties, setFilteredProperties] = useState([]);
+  const [listingTypeFilter, setListingTypeFilter] = useState();
+  const [propertyKindFilter, setPropertyKindFilter] = useState();
+  const [propertyStatusFilter, setPropertyStatusFilter] = useState();
   const [filteredCommunities, setFilteredCommunities] = useState([]);
   const [filteredCustomers, setFilteredCustomers] = useState([]);
   const [communitySearchText, setCommunitySearchText] = useState('');
@@ -259,7 +277,6 @@ function App() {
   const fetchProperties = () => {
     const data = storage.get('properties', defaultProperties);
     setProperties(data);
-    setFilteredProperties(data);
   };
 
   // 获取小区数据
@@ -364,7 +381,6 @@ function App() {
       
       setRecycledProperties(updatedRecycled);
       setProperties(updatedProperties);
-      setFilteredProperties(updatedProperties);
       
       message.success('恢复房源成功');
     }
@@ -431,18 +447,16 @@ function App() {
     setCustomerModalVisible(true);
   };
 
-  // 搜索房源
-  useEffect(() => {
-    if (searchText) {
-      const filtered = properties.filter(property => 
-        property.title.toLowerCase().includes(searchText.toLowerCase()) ||
-        property.address.toLowerCase().includes(searchText.toLowerCase())
-      );
-      setFilteredProperties(filtered);
-    } else {
-      setFilteredProperties(properties);
-    }
-  }, [searchText, properties]);
+  // 搜索结果由源数据和全部筛选条件统一派生，CRUD 后自动保持当前条件
+  const filteredProperties = useMemo(() => {
+    return properties.filter(property => {
+      const listingType = property.propertyType || 'rent';
+      const matchesListingType = !listingTypeFilter || listingType === listingTypeFilter;
+      const matchesKind = !propertyKindFilter || property.type === propertyKindFilter;
+      const matchesStatus = !propertyStatusFilter || property.status === propertyStatusFilter;
+      return matchesListingType && matchesKind && matchesStatus && matchesPropertySearch(property, searchText);
+    });
+  }, [properties, searchText, listingTypeFilter, propertyKindFilter, propertyStatusFilter]);
 
   // 添加房源
   const handleAddProperty = (values) => {
@@ -455,7 +469,6 @@ function App() {
     const updated = [...properties, newProperty];
     storage.set('properties', updated);
     setProperties(updated);
-    setFilteredProperties(updated);
     message.success('添加房源成功');
     setDrawerVisible(false);
     form.resetFields();
@@ -470,7 +483,6 @@ function App() {
     );
     storage.set('properties', updated);
     setProperties(updated);
-    setFilteredProperties(updated);
     message.success('更新房源成功');
     setIsModalVisible(false);
     form.resetFields();
@@ -493,8 +505,7 @@ function App() {
       const updated = properties.filter(p => p.id !== id);
       storage.set('properties', updated);
       setProperties(updated);
-      setFilteredProperties(updated);
-      
+        
       message.success('删除成功，已移至回收站');
     }
   };
@@ -649,7 +660,7 @@ function App() {
                   onClick: handleLogout
                 }
               ].filter(item => item.path ? true : true)}
-              onClick={({ key, item }) => {
+              onClick={({ item }) => {
                 if (item.props.path) {
                   navigate(item.props.path);
                 }
@@ -835,14 +846,50 @@ function App() {
                         </Button>
                       </div>
                     </div>
-                    <div style={{ marginBottom: 16, display: 'flex', gap: 16 }}>
+                    <div style={{ marginBottom: 12, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                       <Input
-                        placeholder="搜索房源..."
+                        allowClear
+                        placeholder="搜索标题、地址、小区、价格等，多关键词用空格分隔"
                         prefix={<SearchOutlined />}
                         value={searchText}
                         onChange={(e) => setSearchText(e.target.value)}
-                        style={{ width: 300 }}
+                        style={{ width: 360, maxWidth: '100%' }}
                       />
+                      <Select
+                        allowClear
+                        placeholder="租售类型"
+                        value={listingTypeFilter}
+                        onChange={setListingTypeFilter}
+                        style={{ width: 120 }}
+                      >
+                        <Option value="rent">租房</Option>
+                        <Option value="sell">卖房</Option>
+                      </Select>
+                      <Select
+                        allowClear
+                        placeholder="住宅类型"
+                        value={propertyKindFilter}
+                        onChange={setPropertyKindFilter}
+                        style={{ width: 140 }}
+                      >
+                        {[...new Set(properties.map(property => property.type).filter(Boolean))].map(type => (
+                          <Option key={type} value={type}>{type}</Option>
+                        ))}
+                      </Select>
+                      <Select
+                        allowClear
+                        placeholder="房源状态"
+                        value={propertyStatusFilter}
+                        onChange={setPropertyStatusFilter}
+                        style={{ width: 140 }}
+                      >
+                        {[...new Set(properties.map(property => property.status).filter(Boolean))].map(status => (
+                          <Option key={status} value={status}>{status}</Option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div style={{ marginBottom: 16, color: '#666' }} role="status" aria-live="polite">
+                      共 {filteredProperties.length} 套房源
                     </div>
                     <List
                       grid={{ 
@@ -853,6 +900,11 @@ function App() {
                         lg: 4, 
                         xl: 4,
                         xxl: 5,
+                      }}
+                      locale={{
+                        emptyText: searchText.trim() || listingTypeFilter || propertyKindFilter || propertyStatusFilter
+                          ? '未找到符合条件的房源'
+                          : '暂无房源信息'
                       }}
                       dataSource={filteredProperties}
                       renderItem={item => (

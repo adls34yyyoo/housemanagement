@@ -2074,7 +2074,11 @@
             </div>
             
             <div class="search-bar">
-                <input type="text" class="search-input" id="propertySearch" placeholder="搜索房源..." oninput="searchProperties()">
+                <div style="position: relative; width: 100%; max-width: 600px; margin: 0 auto;">
+                    <input type="text" class="search-input" id="propertySearch" placeholder="搜索小区、户型、房东、价格等，多关键词用空格分隔" style="padding-right: 48px;" oninput="handlePropertySearchInput()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); searchProperties(); }">
+                    <button type="button" id="propertySearchClear" onclick="clearPropertySearch()" aria-label="清空搜索" style="display: none; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; padding: 0; border: none; border-radius: 50%; background: var(--border); color: var(--text-secondary); cursor: pointer; align-items: center; justify-content: center; font-size: 20px; line-height: 1;">×</button>
+                </div>
+                <div id="propertySearchStats" role="status" aria-live="polite" style="margin-top: 10px; text-align: center; font-size: 13px; color: var(--text-secondary);"></div>
             </div>
             
             <div class="property-tabs">
@@ -2691,13 +2695,14 @@
                     <label class="form-label">已下架原因</label>
                     <select class="form-select" id="propOffShelfReason" onchange="handleOffShelfReasonChange()">
                         <option value="">请选择</option>
+                        <option value="sold">已售出</option>
                         <option value="renting">出租中</option>
                         <option value="self_using">自住中</option>
                     </select>
                 </div>
                 <div class="form-group" id="statusMonthSection" style="display: none;">
                     <label class="form-label" id="statusMonthLabel">月份</label>
-                    <input type="number" class="form-input" id="propStatusMonth" placeholder="请输入月份数" min="1" max="12">
+                    <input type="month" class="form-input" id="propStatusMonth" placeholder="选择月份">
                 </div>
                 <div class="form-group">
                     <label class="form-label">房源描述</label>
@@ -2936,14 +2941,19 @@
             let statusText;
             const offShelfReason = property.off_shelf_reason || property.offShelfReason;
             const reasonText = {
+                'sold': '已售出',
                 'renting': '出租中',
                 'self_using': '自住中'
             }[offShelfReason] || '';
+            // 年月显示：YYYY-MM 原样展示，纯数字（旧数据）按月份数展示
+            const offShelfMonthText = property.status_month
+                ? (/^\d{4}-\d{2}$/.test(String(property.status_month)) ? `（${property.status_month}）` : `（${property.status_month}个月）`)
+                : '';
             
             if (property.type === 'sale') {
                 // 卖房房源状态
                 if (property.status === 'off_shelf' && reasonText) {
-                    statusText = `已下架 - ${reasonText}`;
+                    statusText = reasonText === '已售出' ? `已售出${offShelfMonthText}` : `已下架 - ${reasonText}${offShelfMonthText}`;
                 } else {
                     statusText = {
                         'pending': '待发布',
@@ -2955,7 +2965,7 @@
             } else {
                 // 租房房源状态
                 if (property.status === 'off_shelf' && reasonText) {
-                    statusText = `已下架 - ${reasonText}`;
+                    statusText = reasonText === '已售出' ? `已售出${offShelfMonthText}` : `已下架 - ${reasonText}${offShelfMonthText}`;
                 } else {
                     statusText = {
                         'pending': '待发布',
@@ -3442,6 +3452,7 @@
         let customers = [];
         let filteredProperties = [];
         let ownFilterApplied = false; // 是否有生效的筛选/搜索条件（区分"筛选无结果"与"未筛选"）
+        let propertySearchTimer = null;
         let propertyViewType = 'all'; // 房源页当前视图：sale=出售 / rent=出租 / all=全部
         let filteredCustomers = [];
         let selectedProperties = [];
@@ -4405,9 +4416,7 @@
                     cb.checked = propertyViewType === 'all' ? cb.value === 'all' : false;
                 });
 
-                filteredProperties = [];
-                ownFilterApplied = false;
-                renderPropertyList();
+                applyFilters();
             } else if (page === 'agentProperties') {
                 // 切换到可代理房源页面时，选择待发布状态，默认显示待发布房源
                 const agentStatusCheckboxes = document.querySelectorAll('.agent-filter-status');
@@ -4468,14 +4477,19 @@
             let statusText;
             const offShelfReason = property.off_shelf_reason || property.offShelfReason;
             const reasonText = {
+                'sold': '已售出',
                 'renting': '出租中',
                 'self_using': '自住中'
             }[offShelfReason] || '';
+            // 年月显示：YYYY-MM 原样展示，纯数字（旧数据）按月份数展示
+            const offShelfMonthText = property.status_month
+                ? (/^\d{4}-\d{2}$/.test(String(property.status_month)) ? `（${property.status_month}）` : `（${property.status_month}个月）`)
+                : '';
             
             if (property.type === 'sale') {
                 // 卖房房源状态
                 if (property.status === 'off_shelf' && reasonText) {
-                    statusText = `已下架 - ${reasonText}`;
+                    statusText = reasonText === '已售出' ? `已售出${offShelfMonthText}` : `已下架 - ${reasonText}${offShelfMonthText}`;
                 } else {
                     statusText = {
                         'pending': '待发布',
@@ -4487,7 +4501,7 @@
             } else {
                 // 租房房源状态
                 if (property.status === 'off_shelf' && reasonText) {
-                    statusText = `已下架 - ${reasonText}`;
+                    statusText = reasonText === '已售出' ? `已售出${offShelfMonthText}` : `已下架 - ${reasonText}${offShelfMonthText}`;
                 } else {
                     statusText = {
                         'pending': '待发布',
@@ -4849,11 +4863,17 @@
             // 只显示自有房源（非可代理）
             propsToRender = propsToRender.filter(p => !(p.isAgent || p.is_agent));
 
+            const resultStats = document.getElementById('propertySearchStats');
+            if (resultStats) {
+                resultStats.textContent = `共 ${propsToRender.length} 套房源`;
+            }
+
             if (propsToRender.length === 0) {
                 container.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-icon">🏠</div>
-                        <div class="empty-text">暂无房源信息</div>
+                        <div class="empty-text">${ownFilterApplied ? '未找到符合条件的房源' : '暂无房源信息'}</div>
+                        ${ownFilterApplied ? '<div style="margin-top: 12px; font-size: 14px; color: var(--text-tertiary);">请尝试调整关键词或筛选条件</div>' : ''}
                     </div>
                 `;
                 return;
@@ -5396,24 +5416,55 @@
 
 
         // 搜索房源
-        function searchProperties() {
-            const keyword = document.getElementById('propertySearch').value.toLowerCase();
-            if (!keyword) {
-                filteredProperties = [];
-                ownFilterApplied = false;
-                renderPropertyList();
-                return;
-            }
+        function matchesPropertySearch(property, keyword) {
+            const terms = String(keyword ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+            if (terms.length === 0) return true;
 
-            filteredProperties = properties.filter(p =>
-                (propertyViewType === 'all' || p.type === propertyViewType) &&
-                ((p.community && p.community.toLowerCase().includes(keyword)) ||
-                (p.region && p.region.toLowerCase().includes(keyword)) ||
-                (p.layout && p.layout.toLowerCase().includes(keyword)) ||
-                (p.landlordName && p.landlordName.toLowerCase().includes(keyword)))
-            );
-            ownFilterApplied = true;
-            renderPropertyList();
+            const typeText = property.type === 'sale' ? '出售 卖房' : property.type === 'rent' ? '出租 租房' : '';
+            const values = [
+                property.community, property.region, property.layout,
+                property.doorNumber, property.door_number,
+                property.propertyType, property.property_type, property.type, typeText,
+                property.decoration, property.floor,
+                property.landlordName, property.landlord_name,
+                property.landlordPhone, property.landlord_phone,
+                property.landlordWechat, property.landlord_wechat,
+                property.description, property.remark,
+                property.primarySchool, property.primary_school,
+                property.middleSchool, property.middle_school,
+                property.price, property.area
+            ].filter(value => value !== null && value !== undefined)
+                .map(value => String(value).toLowerCase());
+
+            return terms.every(term => values.some(value => value.includes(term)));
+        }
+
+        function updatePropertySearchClearButton() {
+            const input = document.getElementById('propertySearch');
+            const clearButton = document.getElementById('propertySearchClear');
+            if (input && clearButton) {
+                clearButton.style.display = input.value ? 'flex' : 'none';
+            }
+        }
+
+        function handlePropertySearchInput() {
+            updatePropertySearchClearButton();
+            clearTimeout(propertySearchTimer);
+            propertySearchTimer = setTimeout(() => applyFilters(), 200);
+        }
+
+        function clearPropertySearch() {
+            clearTimeout(propertySearchTimer);
+            const input = document.getElementById('propertySearch');
+            if (input) input.value = '';
+            updatePropertySearchClearButton();
+            applyFilters();
+        }
+
+        function searchProperties() {
+            clearTimeout(propertySearchTimer);
+            updatePropertySearchClearButton();
+            applyFilters();
         }
 
         // 显示客户操作菜单
@@ -5624,21 +5675,20 @@
 
         // 筛选房源
         function filterProperties(type) {
-            if (type === 'all') {
-                filteredProperties = [];
-                ownFilterApplied = false;
-            } else {
-                filteredProperties = properties.filter(p => p.type === type);
-                ownFilterApplied = true;
-            }
-            renderPropertyList();
+            const typeCheckboxes = document.querySelectorAll('.filter-section:first-child .filter-checkbox-group input[type="checkbox"]');
+            typeCheckboxes.forEach(cb => {
+                cb.checked = type === 'all' ? cb.value === 'all' : cb.value === type;
+            });
+            applyFilters();
         }
 
         // 根据状态筛选房源
         function filterPropertiesByStatus(status) {
-            filteredProperties = properties.filter(p => p.status === status);
-            ownFilterApplied = true;
-            renderPropertyList();
+            const statusCheckboxes = document.querySelectorAll('.filter-section:nth-child(2) .filter-checkbox-group input[type="checkbox"]');
+            statusCheckboxes.forEach(cb => {
+                cb.checked = status === 'all' ? cb.value === 'all' : cb.value === status;
+            });
+            applyFilters();
         }
 
         // 切换筛选菜单
@@ -5701,6 +5751,8 @@
             const decorationValue = document.getElementById('filterDecoration').value;
             const areaValue = document.getElementById('filterArea').value;
             const priceValue = document.getElementById('filterPrice').value;
+            const searchInput = document.getElementById('propertySearch');
+            const keyword = searchInput ? searchInput.value.trim() : '';
             
             // 定义筛选函数
             function filterProperty(property) {
@@ -5737,9 +5789,10 @@
                 }
                 
                 // 面积筛选
-                if (areaValue && match && property.area) {
+                if (areaValue && match) {
                     const area = parseFloat(property.area);
-                    if (areaValue === '0-50') match = area < 50;
+                    if (!Number.isFinite(area)) match = false;
+                    else if (areaValue === '0-50') match = area < 50;
                     else if (areaValue === '50-80') match = area >= 50 && area < 80;
                     else if (areaValue === '80-100') match = area >= 80 && area < 100;
                     else if (areaValue === '100-120') match = area >= 100 && area < 120;
@@ -5747,16 +5800,17 @@
                 }
                 
                 // 价格筛选
-                if (priceValue && match && property.price) {
+                if (priceValue && match) {
                     const price = parseFloat(property.price);
-                    if (priceValue === '0-100') match = price < 100;
+                    if (!Number.isFinite(price)) match = false;
+                    else if (priceValue === '0-100') match = price < 100;
                     else if (priceValue === '100-200') match = price >= 100 && price < 200;
                     else if (priceValue === '200-300') match = price >= 200 && price < 300;
                     else if (priceValue === '300-500') match = price >= 300 && price < 500;
                     else if (priceValue === '500+') match = price >= 500;
                 }
                 
-                return match;
+                return match && matchesPropertySearch(property, keyword);
             }
             
             // 筛选自有房源（排除代理房源）；出售/出租视图只看对应类型
@@ -5766,7 +5820,9 @@
             );
             
             filteredProperties = filteredProps;
-            ownFilterApplied = true;
+            const hasAdvancedFilters = selectedTypes.length > 0 || selectedStatuses.length > 0 ||
+                Boolean(regionValue || communityValue || layoutValue || decorationValue || areaValue || priceValue);
+            ownFilterApplied = Boolean(keyword) || hasAdvancedFilters;
             
             renderPropertyList();
         }
@@ -5774,7 +5830,7 @@
         // 清除筛选条件
         function clearFilters() {
             // 清除复选框选中状态
-            const checkboxes = document.querySelectorAll('.filter-checkbox-group input[type="checkbox"]');
+            const checkboxes = document.querySelectorAll('#filterMenu .filter-checkbox-group input[type="checkbox"]');
             checkboxes.forEach(cb => cb.checked = false);
             
             document.getElementById('filterRegion').value = '';
@@ -5784,9 +5840,7 @@
             document.getElementById('filterArea').value = '';
             document.getElementById('filterPrice').value = '';
             
-            filteredProperties = [];
-            ownFilterApplied = false;
-            renderPropertyList();
+            applyFilters();
         }
 
         // 打开房源模态框
@@ -6031,13 +6085,34 @@
             } else {
                 offShelfSection.style.display = 'none';
                 document.getElementById('propOffShelfReason').value = '';
+                document.getElementById('statusMonthSection').style.display = 'none';
+                document.getElementById('propStatusMonth').value = '';
             }
         }
         
-        // 处理已下架原因变化
+        // 处理已下架原因变化（显示/隐藏年月输入，年月均为非必选）
         function handleOffShelfReasonChange() {
             const reason = document.getElementById('propOffShelfReason').value;
-            console.log('已下架原因已更改为:', reason);
+            const monthSection = document.getElementById('statusMonthSection');
+            const monthLabel = document.getElementById('statusMonthLabel');
+            const monthInput = document.getElementById('propStatusMonth');
+            
+            if (reason === 'sold') {
+                monthSection.style.display = 'block';
+                monthLabel.textContent = '出售年月（非必选）';
+                monthInput.placeholder = '可不填';
+            } else if (reason === 'renting') {
+                monthSection.style.display = 'block';
+                monthLabel.textContent = '出租年月（非必选）';
+                monthInput.placeholder = '可不填';
+            } else if (reason === 'self_using') {
+                monthSection.style.display = 'block';
+                monthLabel.textContent = '自住年月（非必选）';
+                monthInput.placeholder = '可不填';
+            } else {
+                monthSection.style.display = 'none';
+                monthInput.value = '';
+            }
         }
 
         // 保存房源
@@ -6056,8 +6131,9 @@
             const landlordWechat = document.getElementById('propLandlordWechat').value;
             const landlordPhone = document.getElementById('propLandlordPhone').value;
             const status = document.getElementById('propStatus').value;
-            const offShelfReason = document.getElementById('propOffShelfReason').value;
-            const statusMonth = document.getElementById('propStatusMonth').value;
+            // 已下架原因与年月（出售年月等均非必选）
+            const offShelfReason = status === 'off_shelf' ? document.getElementById('propOffShelfReason').value : '';
+            const statusMonth = status === 'off_shelf' ? document.getElementById('propStatusMonth').value : '';
             const desc = document.getElementById('propDesc').value;
             const remark = document.getElementById('propRemark').value;
 
@@ -6205,7 +6281,7 @@
                 landlord_wechat: isAgentMode ? '' : landlordWechat,
                 status,
                 off_shelf_reason: offShelfReason,
-                status_month: statusMonth ? parseInt(statusMonth) : null,
+                status_month: statusMonth || '',
                 type: saleOrRentType,
                 description: desc,
                 remark,
@@ -6236,28 +6312,31 @@
                     }
                 }
 
-                // 所有房源都同步到云端
-                if (editingPropertyId) {
-                    const { error } = await supabaseClient
-                        .from('properties')
-                        .update(property)
-                        .eq('id', editingPropertyId);
-                    
-                    if (error) {
-                        console.error('更新房源失败:', error);
-                        showToast('❌ 更新房源失败，请重试');
-                        return;
+                // 所有房源都同步到云端（若数据库还没有下架原因相关列，自动去掉这两个字段重试）
+                const runSave = async (payload) => {
+                    if (editingPropertyId) {
+                        return await supabaseClient
+                            .from('properties')
+                            .update(payload)
+                            .eq('id', editingPropertyId);
                     }
-                } else {
-                    const { error } = await supabaseClient
+                    return await supabaseClient
                         .from('properties')
-                        .insert([property]);
-                    
-                    if (error) {
-                        console.error('保存房源失败:', error);
-                        showToast(`❌ 保存房源失败: ${error.message || '未知错误'}`);
-                        return;
-                    }
+                        .insert([payload]);
+                };
+
+                let saveResult = await runSave(property);
+                if (saveResult.error && /off_shelf_reason|status_month/.test(saveResult.error.message || '')) {
+                    const fallbackPayload = { ...property };
+                    delete fallbackPayload.off_shelf_reason;
+                    delete fallbackPayload.status_month;
+                    saveResult = await runSave(fallbackPayload);
+                }
+
+                if (saveResult.error) {
+                    console.error('保存房源失败:', saveResult.error);
+                    showToast(`❌ 保存房源失败: ${saveResult.error.message || '未知错误'}`);
+                    return;
                 }
 
                 // 重新加载数据
@@ -8735,9 +8814,9 @@
                         console.warn('加载客户数据失败:', customersError);
                     }
 
-                    // 刷新UI
+                    // 刷新UI，并保留当前搜索与筛选条件
                     updateStats();
-                    renderPropertyList();
+                    applyFilters();
                     renderCustomerList();
                     renderAgentPropertyList();
                     showToast('✅ 数据加载成功');
