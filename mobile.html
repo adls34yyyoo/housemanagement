@@ -15051,7 +15051,7 @@
                             </div>
                             <div style="margin-top: 24px; display: flex; gap: 12px;">
                                 <button class="btn btn-default" onclick="closePropertyCommunicationModal()">取消</button>
-                                <button class="btn btn-primary" onclick="savePropertyCommunication('${propertyId}')">保存记录</button>
+                                <button class="btn btn-primary" onclick="savePropertyCommunication('${propertyId}', this)">保存记录</button>
                             </div>
                         </div>
                     </div>
@@ -15146,6 +15146,28 @@
                 showToast('❌ 保存沟通记录失败');
             }
         }
+
+        // 体验优化：沟通记录保存防重复提交，按房源ID加锁，避免连点产生重复记录
+        const savePropertyCommunicationImpl = savePropertyCommunication;
+        const savingCommunicationIds = new Set();
+        savePropertyCommunication = async function(propertyId, btn) {
+            const key = String(propertyId);
+            if (savingCommunicationIds.has(key)) return;
+            savingCommunicationIds.add(key);
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = '保存中...';
+            }
+            try {
+                await savePropertyCommunicationImpl(propertyId);
+            } finally {
+                savingCommunicationIds.delete(key);
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = '保存记录';
+                }
+            }
+        };
 
         // 保存沟通记录
         window.saveCommunicationRecord = async function(customerId) {
