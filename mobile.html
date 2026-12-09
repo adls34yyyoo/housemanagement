@@ -7,11 +7,6 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#6366f1">
     <title>房源管理</title>
-    <!-- 使用多个CDN源，提高加载成功率 -->
-    <!-- Axios -->
-    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
-    <!-- TensorFlow -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.10.0/tf.min.js"></script>
     <!-- Supabase：优先本地文件（jsdelivr 会被网络重置，且原CDN路径 dist/umd/supabase.min.js 并不存在） -->
     <script src="supabase.js"></script>
     <script>
@@ -1062,6 +1057,29 @@
             from { opacity: 0; transform: translateX(10px); }
             to { opacity: 1; transform: translateX(0); }
         }
+
+        /* 体验优化：必填高亮 / 回到顶部 / 保存按钮禁用态 */
+        .field-error { border-color: #ef4444 !important; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.15); }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        #backToTop {
+            position: fixed;
+            right: 16px;
+            bottom: calc(88px + env(safe-area-inset-bottom));
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            border: none;
+            background: var(--primary);
+            color: #fff;
+            font-size: 20px;
+            box-shadow: var(--shadow);
+            cursor: pointer;
+            z-index: 90;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+        #backToTop.show { display: flex; }
 
         /* 搜索栏 - 现代设计 */
         .search-bar {
@@ -3222,7 +3240,7 @@
                 </div>
             </div>
             <div class="form-actions">
-                <button class="btn btn-primary" onclick="saveProperty()">保存</button>
+                <button class="btn btn-primary" id="savePropertyBtn" onclick="saveProperty()">保存</button>
                 <button class="btn btn-default" onclick="closePropertyModal()">取消</button>
             </div>
         </div>
@@ -3685,7 +3703,7 @@
                         </div>
                         ${propertyFloorplan ? `
                             <div style="width: 120px; flex-shrink: 0; cursor: pointer;" onclick="openFloorplanViewFromDetail('${property.id}')">
-                                <img src="${propertyFloorplan}" alt="户型图" style="width: 100%; height: auto; border-radius: var(--radius); object-fit: cover; border: 2px solid var(--border);">
+                                <img src="${propertyFloorplan}" alt="户型图" loading="lazy" decoding="async" style="width: 100%; height: auto; border-radius: var(--radius); object-fit: cover; border: 2px solid var(--border);">
                                 <div style="text-align: center; font-size: 12px; color: var(--text-tertiary); margin-top: 4px;">
                                     查看大图
                                 </div>
@@ -6754,11 +6772,11 @@
                         </div>
                     </div>
                     <div style="display: flex; align-items: center; gap: 8px; margin-left: 12px;">
-                        <button class="action-btn" onclick="event.stopPropagation(); openCommunityLocation('${property.id}')" title="小区地图定位" style="background: none; color: #16a34a; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: none;">
+                        <button class="action-btn" onclick="event.stopPropagation(); openCommunityLocation('${property.id}')" title="小区地图定位" style="background: none; color: #16a34a; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: none;">
                             📍
                         </button>
                         ${property.landlordPhone ? `
-                            <button class="action-btn" onclick="event.stopPropagation(); showCallRecordCard('${property.id}', '${property.landlordPhone}')" style="background: none; color: #2196F3; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: none;">
+                            <button class="action-btn" onclick="event.stopPropagation(); showCallRecordCard('${property.id}', '${property.landlordPhone}')" style="background: none; color: #2196F3; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: none;">
                                 📞
                             </button>
                         ` : ''}
@@ -9666,16 +9684,19 @@
 
             if (!community) {
                 showToast('请输入小区名称');
+                markFieldError(['propCommunity', 'propCommunityCustom']);
                 return;
             }
 
             if (!primarySchool) {
                 showToast('请选择小学学区');
+                markFieldError(['propPrimarySchool', 'propPrimarySchoolCustom']);
                 return;
             }
 
             if (!middleSchool) {
                 showToast('请选择初中学区');
+                markFieldError(['propMiddleSchool', 'propMiddleSchoolCustom']);
                 return;
             }
 
@@ -10188,6 +10209,40 @@
                 showToast('❌ 保存失败：' + (error.message || '网络连接失败') + '，数据未保存');
             }
         }
+
+        // 体验优化：必填项高亮，用户修改后自动清除
+        window.markFieldError = function(ids) {
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.classList.add('field-error');
+                const clear = () => el.classList.remove('field-error');
+                el.addEventListener('input', clear, { once: true });
+                el.addEventListener('change', clear, { once: true });
+            });
+        };
+
+        // 体验优化：保存防重复提交，并给出“保存中”反馈
+        const savePropertyImpl = saveProperty;
+        let isSavingProperty = false;
+        saveProperty = async function() {
+            if (isSavingProperty) return;
+            isSavingProperty = true;
+            const btn = document.getElementById('savePropertyBtn');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = '保存中...';
+            }
+            try {
+                await savePropertyImpl();
+            } finally {
+                isSavingProperty = false;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = '保存';
+                }
+            }
+        };
 
         // 编辑房源
         window.editProperty = function(id) {
@@ -17002,6 +17057,22 @@
         setTimeout(initFloorplanFeature, 500);
 
         document.addEventListener('DOMContentLoaded', delayedInit);
+    </script>
+    <button id="backToTop" type="button" aria-label="回到顶部" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })">↑</button>
+    <script>
+        // 回到顶部：滚动超过一屏后显示，被动监听避免影响滚动性能
+        (function() {
+            const btn = document.getElementById('backToTop');
+            let ticking = false;
+            window.addEventListener('scroll', function() {
+                if (ticking) return;
+                ticking = true;
+                requestAnimationFrame(function() {
+                    btn.classList.toggle('show', window.scrollY > 400);
+                    ticking = false;
+                });
+            }, { passive: true });
+        })();
     </script>
 </body>
 </html>
