@@ -3293,7 +3293,7 @@
                 </div>
             </div>
             <div class="form-actions">
-                <button class="btn btn-primary" onclick="saveCustomer()">保存</button>
+                <button class="btn btn-primary" id="saveCustomerBtn" onclick="saveCustomer()">保存</button>
                 <button class="btn btn-default" onclick="closeCustomerModal()">取消</button>
             </div>
         </div>
@@ -10707,6 +10707,28 @@
             }
         }
 
+        // 体验优化：客户保存防重复提交，避免连点创建重复客户
+        const saveCustomerImpl = window.saveCustomer;
+        let isSavingCustomer = false;
+        window.saveCustomer = async function() {
+            if (isSavingCustomer) return;
+            isSavingCustomer = true;
+            const btn = document.getElementById('saveCustomerBtn');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = '保存中...';
+            }
+            try {
+                await saveCustomerImpl();
+            } finally {
+                isSavingCustomer = false;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = '保存';
+                }
+            }
+        };
+
         // 打开选项管理模态框
         function openOptionsModal() {
             document.getElementById('optionsModal').classList.add('active');
@@ -14996,7 +15018,7 @@
                         </div>
                         <div class="form-actions" style="display: flex; gap: 10px; justify-content: flex-end;">
                             <button class="btn btn-default" onclick="closeCommunicationModal()">取消</button>
-                            <button class="btn btn-primary" onclick="saveCommunicationRecord('${customerId}')">保存记录</button>
+                            <button class="btn btn-primary" onclick="saveCommunicationRecord('${customerId}', this)">保存记录</button>
                         </div>
                     </div>
                 </div>
@@ -15254,6 +15276,28 @@
             // 显示成功提示
             showToast('✅ 沟通记录已保存');
         }
+
+        // 体验优化：客户沟通记录保存防重复提交，按客户ID加锁
+        const saveCommunicationRecordImpl = window.saveCommunicationRecord;
+        const savingCustomerCommIds = new Set();
+        window.saveCommunicationRecord = async function(customerId, btn) {
+            const key = String(customerId);
+            if (savingCustomerCommIds.has(key)) return;
+            savingCustomerCommIds.add(key);
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = '保存中...';
+            }
+            try {
+                await saveCommunicationRecordImpl(customerId);
+            } finally {
+                savingCustomerCommIds.delete(key);
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = '保存记录';
+                }
+            }
+        };
 
         // 数据同步：数据只保存在云数据库，本地不做持久化，直接从云数据库重新加载
         async function syncLocalData() {
