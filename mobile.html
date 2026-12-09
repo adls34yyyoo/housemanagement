@@ -3594,7 +3594,7 @@
         console.log('window.Supabase:', typeof window.Supabase);
         console.log('window.supabase:', typeof window.supabase);
         
-        // 出租房源：打开小区地图定位（高德，按“区域 + 小区名”搜索）
+        // 出租/出售房源：打开小区地图定位（高德，按“区域 + 小区名”搜索）
         window.openCommunityLocation = function(propertyId) {
             const property = properties.find(p => String(p.id) === String(propertyId)) ||
                              agentProperties.find(p => String(p.id) === String(propertyId));
@@ -3708,12 +3708,10 @@
                             <span style="color: var(--text-secondary);">区域</span>
                             <span style="cursor: pointer; color: var(--primary); text-decoration: underline;" onclick="editPropertyField('${property.id}', 'region', '区域', '${property.region || ''}');">${property.region || '未知区域'}</span>
                         </div>
-                        ${property.type === 'rent' ? `
                         <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
                             <span style="color: var(--text-secondary);">小区位置</span>
                             <span style="cursor: pointer; color: var(--primary); text-decoration: underline;" onclick="openCommunityLocation('${property.id}')">📍 地图定位</span>
                         </div>
-                        ` : ''}
                         <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
                             <span style="color: var(--text-secondary);">房源类型</span>
                             <span style="cursor: pointer; color: var(--primary); text-decoration: underline;" onclick="editPropertyField('${property.id}', 'property_type', '房源类型', '${property.property_type || property.propertyType || ''}', 'select');">${property.property_type || property.propertyType || '未知类型'}</span>
@@ -6756,11 +6754,9 @@
                         </div>
                     </div>
                     <div style="display: flex; align-items: center; gap: 8px; margin-left: 12px;">
-                        ${property.type === 'rent' ? `
-                            <button class="action-btn" onclick="event.stopPropagation(); openCommunityLocation('${property.id}')" title="小区地图定位" style="background: none; color: #16a34a; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: none;">
-                                📍
-                            </button>
-                        ` : ''}
+                        <button class="action-btn" onclick="event.stopPropagation(); openCommunityLocation('${property.id}')" title="小区地图定位" style="background: none; color: #16a34a; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: none;">
+                            📍
+                        </button>
                         ${property.landlordPhone ? `
                             <button class="action-btn" onclick="event.stopPropagation(); showCallRecordCard('${property.id}', '${property.landlordPhone}')" style="background: none; color: #2196F3; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: none;">
                                 📞
