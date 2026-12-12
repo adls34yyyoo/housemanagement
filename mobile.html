@@ -3164,6 +3164,34 @@
                     <label class="form-label">门牌号</label>
                     <input type="text" class="form-input" id="propDoorNumber" placeholder="请输入门牌号">
                 </div>
+                <div class="form-group">
+                    <label class="form-label">看房方式</label>
+                    <select class="form-select" id="propViewingMethod" onchange="handleViewingMethodChange()">
+                        <option value="">请选择看房方式</option>
+                        <option value="有钥匙">有钥匙</option>
+                        <option value="钥匙在本店">钥匙在本店</option>
+                        <option value="钥匙在中介">钥匙在中介</option>
+                        <option value="需提前预约">需提前预约</option>
+                        <option value="联系房东">联系房东</option>
+                    </select>
+                </div>
+                <div id="viewingAgentSection" style="display: none;">
+                    <div class="form-group">
+                        <label class="form-label">中介名称</label>
+                        <input type="text" class="form-input" id="propViewingAgentName" placeholder="请输入中介名称">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">中介定位</label>
+                        <input type="text" class="form-input" id="propViewingAgentLocation" placeholder="请输入中介地址或定位关键词">
+                        <div style="display: flex; gap: 8px; margin-top: 8px;">
+                            <button type="button" class="btn btn-default" style="flex: 1;" onclick="locateViewingAgent()">📍 获取当前定位</button>
+                            <button type="button" class="btn btn-default" style="flex: 1;" onclick="openViewingAgentLocation()">🗺️ 查看地图</button>
+                        </div>
+                        <div id="viewingAgentCoordTip" style="font-size: 12px; color: var(--text-secondary); margin-top: 6px;"></div>
+                        <input type="hidden" id="propViewingAgentLat">
+                        <input type="hidden" id="propViewingAgentLng">
+                    </div>
+                </div>
                 <div id="landlordSection">
                     <div class="form-group">
                         <label class="form-label">房东姓名</label>
@@ -3635,6 +3663,270 @@
             }
         };
 
+        // ========== 看房方式（有钥匙 / 钥匙在本店 / 钥匙在中介） ==========
+        // 选择“钥匙在中介”时才展示中介名称与定位
+        function handleViewingMethodChange() {
+            const methodEl = document.getElementById('propViewingMethod');
+            const section = document.getElementById('viewingAgentSection');
+            if (!methodEl || !section) return;
+
+            const isAgentKey = methodEl.value === '钥匙在中介';
+            section.style.display = isAgentKey ? 'block' : 'none';
+
+            if (!isAgentKey) {
+                document.getElementById('propViewingAgentName').value = '';
+                document.getElementById('propViewingAgentLocation').value = '';
+                document.getElementById('propViewingAgentLat').value = '';
+                document.getElementById('propViewingAgentLng').value = '';
+                document.getElementById('viewingAgentCoordTip').textContent = '';
+            }
+        }
+
+        // 获取浏览器定位
+        function getCurrentCoordinates(onSuccess) {
+            if (!navigator.geolocation) {
+                showToast('当前浏览器不支持定位');
+                return;
+            }
+            showToast('正在获取定位...');
+            navigator.geolocation.getCurrentPosition(
+                function(position) {
+                    onSuccess(position.coords.latitude, position.coords.longitude);
+                },
+                function(error) {
+                    console.error('获取定位失败:', error);
+                    showToast('定位失败，请检查定位权限');
+                },
+                { enableHighAccuracy: true, timeout: 10000 }
+            );
+        }
+
+        // 中介定位地图链接：优先用经纬度，其次用文字地址
+        window.buildViewingAgentMapUrl = function(lat, lng, keyword) {
+            if (lat && lng) {
+                const title = keyword || '中介位置';
+                return `https://api.map.baidu.com/marker?location=${lat},${lng}&title=${encodeURIComponent(title)}&content=${encodeURIComponent(keyword || '')}&output=html&src=housemanagement`;
+            }
+            return window.buildBaiduMapUrl(keyword || '');
+        };
+
+        // 表单内：获取中介当前定位
+        function locateViewingAgent() {
+            getCurrentCoordinates(function(lat, lng) {
+                const latValue = lat.toFixed(6);
+                const lngValue = lng.toFixed(6);
+                document.getElementById('propViewingAgentLat').value = latValue;
+                document.getElementById('propViewingAgentLng').value = lngValue;
+                document.getElementById('viewingAgentCoordTip').textContent = `已获取定位：${latValue}, ${lngValue}`;
+                showToast('✅ 已获取当前定位');
+            });
+        }
+
+        // 表单内：查看中介地图定位
+        function openViewingAgentLocation() {
+            const lat = document.getElementById('propViewingAgentLat').value;
+            const lng = document.getElementById('propViewingAgentLng').value;
+            const keyword = document.getElementById('propViewingAgentLocation').value.trim();
+
+            if (!keyword && !(lat && lng)) {
+                showToast('请先输入中介地址或获取定位');
+                return;
+            }
+
+            const url = window.buildViewingAgentMapUrl(lat, lng, keyword);
+            const opened = window.open(url, '_blank');
+            if (!opened) {
+                window.location.href = url;
+            }
+        }
+
+        // 详情页：打开该房源中介的地图定位
+        window.openPropertyViewingAgentLocation = function(propertyId) {
+            const property = properties.find(p => String(p.id) === String(propertyId)) ||
+                             agentProperties.find(p => String(p.id) === String(propertyId));
+            if (!property) {
+                showToast('未找到房源');
+                return;
+            }
+
+            const lat = property.viewing_agent_lat || property.viewingAgentLat || '';
+            const lng = property.viewing_agent_lng || property.viewingAgentLng || '';
+            const keyword = property.viewing_agent_location || property.viewingAgentLocation ||
+                property.viewing_agent_name || property.viewingAgentName || '';
+
+            const url = window.buildViewingAgentMapUrl(lat, lng, keyword);
+            const opened = window.open(url, '_blank');
+            if (!opened) {
+                window.location.href = url;
+            }
+        };
+
+        // 详情页：编辑看房方式
+        window.openViewingMethodModal = function(propertyId) {
+            const property = properties.find(p => String(p.id) === String(propertyId)) ||
+                             agentProperties.find(p => String(p.id) === String(propertyId));
+            if (!property) {
+                showToast('未找到房源');
+                return;
+            }
+
+            const escapeAttr = value => String(value === null || value === undefined ? '' : value)
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+
+            const method = property.viewing_method || property.viewingMethod || '';
+            const agentName = property.viewing_agent_name || property.viewingAgentName || '';
+            const agentLocation = property.viewing_agent_location || property.viewingAgentLocation || '';
+            const agentLat = property.viewing_agent_lat || property.viewingAgentLat || '';
+            const agentLng = property.viewing_agent_lng || property.viewingAgentLng || '';
+            const methodOptions = ['有钥匙', '钥匙在本店', '钥匙在中介', '需提前预约', '联系房东'];
+
+            const optionsHtml = ['<option value="">请选择看房方式</option>'].concat(
+                methodOptions.map(option => `<option value="${option}" ${option === method ? 'selected' : ''}>${option}</option>`)
+            ).join('');
+
+            const modalHtml = `
+                <div class="modal active" id="viewingMethodModal" onclick="if (event.target === this) closeViewingMethodModal()">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <span class="modal-title">看房方式</span>
+                            <button class="modal-close" onclick="closeViewingMethodModal()">×</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label class="form-label">看房方式</label>
+                                <select class="form-select" id="viewingMethodSelect" onchange="document.getElementById('viewingMethodAgentFields').style.display = this.value === '钥匙在中介' ? 'block' : 'none';">${optionsHtml}</select>
+                            </div>
+                            <div id="viewingMethodAgentFields" style="display: ${method === '钥匙在中介' ? 'block' : 'none'};">
+                                <div class="form-group">
+                                    <label class="form-label">中介名称</label>
+                                    <input type="text" class="form-input" id="viewingMethodAgentName" value="${escapeAttr(agentName)}" placeholder="请输入中介名称">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">中介定位</label>
+                                    <input type="text" class="form-input" id="viewingMethodAgentLocation" value="${escapeAttr(agentLocation)}" placeholder="请输入中介地址或定位关键词">
+                                    <div style="display: flex; gap: 8px; margin-top: 8px;">
+                                        <button type="button" class="btn btn-default" style="flex: 1;" onclick="locateViewingMethodAgent()">📍 获取当前定位</button>
+                                        <button type="button" class="btn btn-default" style="flex: 1;" onclick="openViewingMethodAgentMap()">🗺️ 查看地图</button>
+                                    </div>
+                                    <div id="viewingMethodAgentCoordTip" style="font-size: 12px; color: var(--text-secondary); margin-top: 6px;">${(agentLat && agentLng) ? `已保存定位：${escapeAttr(agentLat)}, ${escapeAttr(agentLng)}` : ''}</div>
+                                    <input type="hidden" id="viewingMethodAgentLat" value="${escapeAttr(agentLat)}">
+                                    <input type="hidden" id="viewingMethodAgentLng" value="${escapeAttr(agentLng)}">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="form-actions">
+                            <button class="btn btn-primary" onclick="saveViewingMethod('${propertyId}')">保存</button>
+                            <button class="btn btn-default" onclick="closeViewingMethodModal()">取消</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            closeViewingMethodModal();
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+        };
+
+        window.closeViewingMethodModal = function() {
+            const modal = document.getElementById('viewingMethodModal');
+            if (modal) {
+                modal.remove();
+            }
+        };
+
+        function locateViewingMethodAgent() {
+            getCurrentCoordinates(function(lat, lng) {
+                const latValue = lat.toFixed(6);
+                const lngValue = lng.toFixed(6);
+                document.getElementById('viewingMethodAgentLat').value = latValue;
+                document.getElementById('viewingMethodAgentLng').value = lngValue;
+                document.getElementById('viewingMethodAgentCoordTip').textContent = `已获取定位：${latValue}, ${lngValue}`;
+                showToast('✅ 已获取当前定位');
+            });
+        }
+
+        function openViewingMethodAgentMap() {
+            const lat = document.getElementById('viewingMethodAgentLat').value;
+            const lng = document.getElementById('viewingMethodAgentLng').value;
+            const keyword = document.getElementById('viewingMethodAgentLocation').value.trim() ||
+                document.getElementById('viewingMethodAgentName').value.trim();
+
+            if (!keyword && !(lat && lng)) {
+                showToast('请先输入中介地址或获取定位');
+                return;
+            }
+
+            const url = window.buildViewingAgentMapUrl(lat, lng, keyword);
+            const opened = window.open(url, '_blank');
+            if (!opened) {
+                window.location.href = url;
+            }
+        }
+
+        window.saveViewingMethod = async function(propertyId) {
+            const method = document.getElementById('viewingMethodSelect').value;
+            const isAgentKey = method === '钥匙在中介';
+            const agentName = isAgentKey ? document.getElementById('viewingMethodAgentName').value.trim() : '';
+            const agentLocation = isAgentKey ? document.getElementById('viewingMethodAgentLocation').value.trim() : '';
+            const agentLat = isAgentKey ? document.getElementById('viewingMethodAgentLat').value : '';
+            const agentLng = isAgentKey ? document.getElementById('viewingMethodAgentLng').value : '';
+
+            if (isAgentKey && !agentName) {
+                showToast('请输入中介名称');
+                return;
+            }
+
+            const property = properties.find(p => String(p.id) === String(propertyId)) ||
+                             agentProperties.find(p => String(p.id) === String(propertyId));
+            if (!property) {
+                showToast('未找到房源');
+                return;
+            }
+
+            if (!supabaseClient) {
+                showToast('❌ 数据库未连接');
+                return;
+            }
+
+            const updateData = {
+                viewing_method: method,
+                viewing_agent_name: agentName,
+                viewing_agent_location: agentLocation,
+                viewing_agent_lat: agentLat ? parseFloat(agentLat) : null,
+                viewing_agent_lng: agentLng ? parseFloat(agentLng) : null,
+                updated_at: new Date().toISOString()
+            };
+
+            const { error } = await supabaseClient
+                .from('properties')
+                .update(updateData)
+                .eq('id', propertyId);
+
+            if (error) {
+                console.error('保存看房方式失败:', error);
+                if (/viewing_method|viewing_agent/.test(error.message || '')) {
+                    showToast('❌ 数据库缺少看房方式字段，请先执行 add-viewing-method.sql');
+                } else {
+                    showToast('❌ 保存失败，请重试');
+                }
+                return;
+            }
+
+            property.viewing_method = method;
+            property.viewing_agent_name = agentName;
+            property.viewing_agent_location = agentLocation;
+            property.viewing_agent_lat = updateData.viewing_agent_lat;
+            property.viewing_agent_lng = updateData.viewing_agent_lng;
+
+            closeViewingMethodModal();
+            showToast('✅ 看房方式已更新');
+            openPropertyDetailModal(propertyId);
+            applyOwnFilters();
+            renderAgentPropertyList();
+        };
+
         // 打开房源详情 - 提前定义以确保在HTML解析时可用
         window.openPropertyDetailModal = function(propertyId) {
             console.log('openPropertyDetailModal被调用，propertyId:', propertyId);
@@ -3765,6 +4057,22 @@
                             <span style="cursor: pointer; color: var(--primary); text-decoration: underline;" onclick="editPropertyField('${property.id}', 'door_number', '门牌号', '${property.door_number || property.doorNumber || ''}');">${property.door_number || property.doorNumber || '未知门牌号'}</span>
                         </div>
                         <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
+                            <span style="color: var(--text-secondary);">看房方式</span>
+                            <span style="cursor: pointer; color: var(--primary); text-decoration: underline;" onclick="openViewingMethodModal('${property.id}')">${property.viewing_method || property.viewingMethod || '未设置'}</span>
+                        </div>
+                        ${(property.viewing_agent_name || property.viewingAgentName) ? `
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
+                                <span style="color: var(--text-secondary);">中介名称</span>
+                                <span>${property.viewing_agent_name || property.viewingAgentName}</span>
+                            </div>
+                        ` : ''}
+                        ${(property.viewing_agent_location || property.viewingAgentLocation || property.viewing_agent_lat || property.viewingAgentLat) ? `
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
+                                <span style="color: var(--text-secondary);">中介定位</span>
+                                <span style="cursor: pointer; color: var(--primary); text-decoration: underline;" onclick="openPropertyViewingAgentLocation('${property.id}')">📍 ${property.viewing_agent_location || property.viewingAgentLocation || '地图定位'}</span>
+                            </div>
+                        ` : ''}
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
                             <span style="color: var(--text-secondary);">小学学区</span>
                             <span style="cursor: pointer; color: var(--primary); text-decoration: underline;" onclick="editPropertyField('${property.id}', 'primary_school', '小学学区', '${property.primarySchool || property.primary_school || ''}');">${property.primarySchool || property.primary_school || '未知'}</span>
                         </div>
@@ -3859,7 +4167,10 @@
                                                                 'type': '房源类型',
                                                                 'status': '状态',
                                                                 'primarySchool': '小学学区',
-                                                                'middleSchool': '初中学区'
+                                                                'middleSchool': '初中学区',
+                                                                'viewingMethod': '看房方式',
+                                                                'viewingAgentName': '中介名称',
+                                                                'viewingAgentLocation': '中介定位'
                                                             }[key] || key;
                                                             return `<div style="margin-bottom: 4px;">${fieldName}：${change.oldValue || '空'} → ${change.newValue || '空'}</div>`;
                                                         }
@@ -6821,7 +7132,7 @@
                                 <span class="property-status ${statusClass}" style="font-size: 12px; cursor: pointer;" onclick="event.stopPropagation(); if ('${statusText}' === '待发布') { switchPage('share', '${property.id}'); }">${statusText}</span>
                             </div>
                             <div style="font-size: 14px; color: var(--text-secondary); display: flex; justify-content: space-between; align-items: flex-end;">
-                                <span>${property.layout || ''} ${property.area ? property.area + '平' : ''} ${property.floor ? property.floor + '楼' : ''} ${property.decoration || ''}</span>
+                                <span>${property.layout || ''} ${property.area ? property.area + '平' : ''} ${property.floor ? property.floor + '楼' : ''} ${property.decoration || ''}${(property.viewing_method || property.viewingMethod) ? `<span style="color: #16a34a; margin-left: 6px;">🔑 ${property.viewing_method || property.viewingMethod}</span>` : ''}</span>
                                 <div style="text-align: right;">
                                     <div style="font-weight: 500; color: ${property.type === 'sale' ? '#ef4444' : '#22c55e'}; cursor: pointer;" onclick="event.stopPropagation(); openEditPriceModal('${property.id}');">${property.price || '面议'}${priceUnit}</div>
                                     ${property.updated_at ? `<div style="font-size: 11px; color: var(--text-secondary); opacity: 0.7;">📅 ${formatUpdateRelative(property.updated_at)}</div>` : ''}
@@ -6906,6 +7217,11 @@
                     area: parseFloat(newProperty.area) || null,
                     floor: newProperty.floor || '',
                     door_number: newProperty.doorNumber || newProperty.door_number || '',
+                    viewing_method: newProperty.viewing_method || newProperty.viewingMethod || '',
+                    viewing_agent_name: newProperty.viewing_agent_name || newProperty.viewingAgentName || '',
+                    viewing_agent_location: newProperty.viewing_agent_location || newProperty.viewingAgentLocation || '',
+                    viewing_agent_lat: newProperty.viewing_agent_lat || newProperty.viewingAgentLat || null,
+                    viewing_agent_lng: newProperty.viewing_agent_lng || newProperty.viewingAgentLng || null,
                     landlord_name: newProperty.landlordName || newProperty.landlord_name || '',
                     landlord_phone: newProperty.landlordPhone || newProperty.landlord_phone || '',
                     status: newProperty.status,
@@ -7486,7 +7802,7 @@
                                 <span class="property-status ${statusClass}" style="font-size: 12px;">${statusText}</span>
                             </div>
                             <div style="font-size: 14px; color: var(--text-secondary); display: flex; justify-content: space-between; align-items: flex-end;">
-                                <span>${property.layout || ''} ${property.area ? property.area + '平' : ''} ${property.floor ? property.floor + '楼' : ''} ${property.decoration || ''}</span>
+                                <span>${property.layout || ''} ${property.area ? property.area + '平' : ''} ${property.floor ? property.floor + '楼' : ''} ${property.decoration || ''}${(property.viewing_method || property.viewingMethod) ? `<span style="color: #16a34a; margin-left: 6px;">🔑 ${property.viewing_method || property.viewingMethod}</span>` : ''}</span>
                                 <div style="text-align: right;">
                                     <div style="font-weight: 500; color: ${property.type === 'sale' ? '#ef4444' : '#22c55e'}; cursor: pointer;" onclick="event.stopPropagation(); openEditPriceModal('${property.id}');">${property.price || '面议'}${priceUnit}</div>
                                     ${property.updated_at ? `<div style="font-size: 11px; color: var(--text-secondary); opacity: 0.7;">📅 ${formatUpdateRelative(property.updated_at)}</div>` : ''}
@@ -7807,6 +8123,23 @@
                     
                     // 填充门牌号
                     if (doorNumberInput) doorNumberInput.value = property.doorNumber || property.door_number || '';
+
+                    // 填充看房方式（钥匙在中介时含中介名称与定位）
+                    const viewingLat = property.viewing_agent_lat || property.viewingAgentLat || '';
+                    const viewingLng = property.viewing_agent_lng || property.viewingAgentLng || '';
+                    const viewingMethodInput = document.getElementById('propViewingMethod');
+                    if (viewingMethodInput) viewingMethodInput.value = property.viewing_method || property.viewingMethod || '';
+                    const viewingAgentNameInput = document.getElementById('propViewingAgentName');
+                    if (viewingAgentNameInput) viewingAgentNameInput.value = property.viewing_agent_name || property.viewingAgentName || '';
+                    const viewingAgentLocationInput = document.getElementById('propViewingAgentLocation');
+                    if (viewingAgentLocationInput) viewingAgentLocationInput.value = property.viewing_agent_location || property.viewingAgentLocation || '';
+                    const viewingAgentLatInput = document.getElementById('propViewingAgentLat');
+                    if (viewingAgentLatInput) viewingAgentLatInput.value = viewingLat;
+                    const viewingAgentLngInput = document.getElementById('propViewingAgentLng');
+                    if (viewingAgentLngInput) viewingAgentLngInput.value = viewingLng;
+                    const viewingAgentCoordTip = document.getElementById('viewingAgentCoordTip');
+                    if (viewingAgentCoordTip) viewingAgentCoordTip.textContent = (viewingLat && viewingLng) ? `已保存定位：${viewingLat}, ${viewingLng}` : '';
+                    handleViewingMethodChange();
                     
                     // 填充描述和备注
                     if (descInput) descInput.value = property.description || property.desc || '';
@@ -9655,6 +9988,12 @@
             document.getElementById('propFloor').value = '';
             document.getElementById('propFloorCustom').value = '';
             document.getElementById('propDoorNumber').value = '';
+            document.getElementById('propViewingMethod').value = '';
+            document.getElementById('propViewingAgentName').value = '';
+            document.getElementById('propViewingAgentLocation').value = '';
+            document.getElementById('propViewingAgentLat').value = '';
+            document.getElementById('propViewingAgentLng').value = '';
+            document.getElementById('viewingAgentCoordTip').textContent = '';
             document.getElementById('propLandlordName').value = '';
             document.getElementById('propLandlordWechat').value = '';
             document.getElementById('propLandlordPhone').value = '';
@@ -9670,6 +10009,7 @@
             document.getElementById('floorplanImage').src = '';
             
             handleStatusChange();
+            handleViewingMethodChange();
         }
         
         // 处理房源状态变化，显示/隐藏子级别选择和月份输入
@@ -9737,6 +10077,13 @@
             const desc = document.getElementById('propDesc').value;
             const remark = document.getElementById('propRemark').value;
             const floorplanUrl = document.getElementById('propFloorplan').value;
+            // 看房方式：选择“钥匙在中介”时同时保存中介名称与定位
+            const viewingMethod = document.getElementById('propViewingMethod').value;
+            const isAgentKey = viewingMethod === '钥匙在中介';
+            const viewingAgentName = isAgentKey ? document.getElementById('propViewingAgentName').value.trim() : '';
+            const viewingAgentLocation = isAgentKey ? document.getElementById('propViewingAgentLocation').value.trim() : '';
+            const viewingAgentLat = isAgentKey ? document.getElementById('propViewingAgentLat').value : '';
+            const viewingAgentLng = isAgentKey ? document.getElementById('propViewingAgentLng').value : '';
 
             console.log('保存房源 - 表单数据:', { community, primarySchool, middleSchool, decoration, price, region, propType, propertyCertificate, layout, area, floor, doorNumber, floorplanUrl });
 
@@ -9755,6 +10102,12 @@
             if (!middleSchool) {
                 showToast('请选择初中学区');
                 markFieldError(['propMiddleSchool', 'propMiddleSchoolCustom']);
+                return;
+            }
+
+            if (isAgentKey && !viewingAgentName) {
+                showToast('请输入中介名称');
+                markFieldError(['propViewingAgentName']);
                 return;
             }
 
@@ -9916,6 +10269,18 @@
                         changes.middleSchool = { oldValue: originalProperty.middle_school || originalProperty.middleSchool, newValue: middleSchool };
                         changeDetails.push(`初中学区：${(originalProperty.middle_school || originalProperty.middleSchool) || '无'} → ${middleSchool || '无'}`);
                     }
+                    if ((originalProperty.viewing_method || originalProperty.viewingMethod || '') !== viewingMethod) {
+                        changes.viewingMethod = { oldValue: originalProperty.viewing_method || originalProperty.viewingMethod || '', newValue: viewingMethod };
+                        changeDetails.push(`看房方式：${(originalProperty.viewing_method || originalProperty.viewingMethod) || '无'} → ${viewingMethod || '无'}`);
+                    }
+                    if ((originalProperty.viewing_agent_name || originalProperty.viewingAgentName || '') !== viewingAgentName) {
+                        changes.viewingAgentName = { oldValue: originalProperty.viewing_agent_name || originalProperty.viewingAgentName || '', newValue: viewingAgentName };
+                        changeDetails.push(`中介名称：${(originalProperty.viewing_agent_name || originalProperty.viewingAgentName) || '无'} → ${viewingAgentName || '无'}`);
+                    }
+                    if ((originalProperty.viewing_agent_location || originalProperty.viewingAgentLocation || '') !== viewingAgentLocation) {
+                        changes.viewingAgentLocation = { oldValue: originalProperty.viewing_agent_location || originalProperty.viewingAgentLocation || '', newValue: viewingAgentLocation };
+                        changeDetails.push(`中介定位：${(originalProperty.viewing_agent_location || originalProperty.viewingAgentLocation) || '无'} → ${viewingAgentLocation || '无'}`);
+                    }
                     
                     // 如果有变更，添加到变更历史
                     if (Object.keys(changes).length > 0) {
@@ -9977,6 +10342,11 @@
                 area: area ? parseFloat(area) : null,
                 floor,
                 door_number: doorNumber,
+                viewing_method: viewingMethod,
+                viewing_agent_name: viewingAgentName,
+                viewing_agent_location: viewingAgentLocation,
+                viewing_agent_lat: viewingAgentLat ? parseFloat(viewingAgentLat) : null,
+                viewing_agent_lng: viewingAgentLng ? parseFloat(viewingAgentLng) : null,
                 landlord_name: isAgentMode ? '' : landlordName,
                 landlord_phone: isAgentMode ? '' : landlordPhone,
                 landlord_wechat: isAgentMode ? '' : landlordWechat,
@@ -10043,6 +10413,11 @@
                     area: parseFloat(property.area) || null,
                     floor: property.floor,
                     door_number: property.doorNumber || property.door_number || '',
+                    viewing_method: property.viewing_method || '',
+                    viewing_agent_name: property.viewing_agent_name || '',
+                    viewing_agent_location: property.viewing_agent_location || '',
+                    viewing_agent_lat: property.viewing_agent_lat || null,
+                    viewing_agent_lng: property.viewing_agent_lng || null,
                     landlord_name: property.landlordName || property.landlord_name || '',
                     landlord_phone: property.landlordPhone || property.landlord_phone || '',
                     status: property.status,
@@ -10076,8 +10451,12 @@
                 console.log('保存房源 - basicProperty对象:', basicProperty);
 
                 let saveSuccess = false;
+                // 数据库可能缺失的可选列（保存时按报错自动剔除后重试）
+                const optionalColumns = ['off_shelf_reason', 'status_month', 'viewing_method', 'viewing_agent_name', 'viewing_agent_location', 'viewing_agent_lat', 'viewing_agent_lng'];
+                // 看房方式字段被数据库拒收时用于提示
+                let missingViewingColumns = false;
 
-                // 尝试保存基本版本（若数据库还没有下架原因相关列，自动去掉这两个字段重试）
+                // 尝试保存基本版本（若数据库还没有下架原因、看房方式等列，自动去掉这些字段重试）
                 const saveBasicProperty = async (payload) => {
                     if (editingPropertyId) {
                         return await supabaseClient
@@ -10091,11 +10470,21 @@
                 };
 
                 let basicResult = await saveBasicProperty(basicProperty);
-                if (basicResult.error && /off_shelf_reason|status_month/.test(basicResult.error.message || '')) {
+                if (basicResult.error) {
+                    // 数据库可能还没建这些可选列：按报错信息自动剔除后重试
                     const fallbackPayload = { ...basicProperty };
-                    delete fallbackPayload.off_shelf_reason;
-                    delete fallbackPayload.status_month;
-                    basicResult = await saveBasicProperty(fallbackPayload);
+                    const errorMessage = basicResult.error.message || '';
+                    let stripped = false;
+                    optionalColumns.forEach(column => {
+                        if (errorMessage.includes(column) && Object.prototype.hasOwnProperty.call(fallbackPayload, column)) {
+                            delete fallbackPayload[column];
+                            stripped = true;
+                        }
+                    });
+                    if (stripped) {
+                        missingViewingColumns = /viewing_method|viewing_agent/.test(errorMessage);
+                        basicResult = await saveBasicProperty(fallbackPayload);
+                    }
                 }
 
                 if (!basicResult.error) {
@@ -10116,6 +10505,11 @@
                         area: parseFloat(property.area) || null,
                         floor: property.floor || '',
                         door_number: property.doorNumber || property.door_number || '',
+                        viewing_method: property.viewing_method || '',
+                        viewing_agent_name: property.viewing_agent_name || '',
+                        viewing_agent_location: property.viewing_agent_location || '',
+                        viewing_agent_lat: property.viewing_agent_lat || null,
+                        viewing_agent_lng: property.viewing_agent_lng || null,
                         landlord_name: property.landlordName || property.landlord_name || '',
                         landlord_phone: property.landlordPhone || property.landlord_phone || '',
                         status: property.status || 'pending',
@@ -10144,10 +10538,26 @@
                     console.log('保存房源 - minimalProperty对象:', minimalProperty);
 
                     if (editingPropertyId) {
-                        const { error } = await supabaseClient
+                        let { error } = await supabaseClient
                             .from('properties')
                             .update(minimalProperty)
                             .eq('id', editingPropertyId);
+
+                        if (error) {
+                            // 数据库缺列时剔除可选列重试一次
+                            const retryPayload = { ...minimalProperty };
+                            const errorMessage = error.message || '';
+                            optionalColumns.forEach(column => {
+                                if (errorMessage.includes(column)) {
+                                    delete retryPayload[column];
+                                }
+                            });
+                            missingViewingColumns = /viewing_method|viewing_agent/.test(errorMessage) || missingViewingColumns;
+                            ({ error } = await supabaseClient
+                                .from('properties')
+                                .update(retryPayload)
+                                .eq('id', editingPropertyId));
+                        }
 
                         if (error) {
                             console.error('更新房源失败:', error);
@@ -10157,9 +10567,24 @@
                     } else {
                         minimalProperty.id = property.id || `prop_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-                        const { error } = await supabaseClient
+                        let { error } = await supabaseClient
                             .from('properties')
                             .insert([minimalProperty]);
+
+                        if (error) {
+                            // 数据库缺列时剔除可选列重试一次
+                            const retryPayload = { ...minimalProperty };
+                            const errorMessage = error.message || '';
+                            optionalColumns.forEach(column => {
+                                if (errorMessage.includes(column)) {
+                                    delete retryPayload[column];
+                                }
+                            });
+                            missingViewingColumns = /viewing_method|viewing_agent/.test(errorMessage) || missingViewingColumns;
+                            ({ error } = await supabaseClient
+                                .from('properties')
+                                .insert([retryPayload]));
+                        }
 
                         if (error) {
                             console.error('插入房源失败:', error);
@@ -10250,7 +10675,11 @@
                     console.error('重新加载数据失败:', error);
                 }
                 
-                showToast('✅ 房源保存成功');
+                if (missingViewingColumns) {
+                    showToast('✅ 房源保存成功（数据库缺少看房方式字段，请执行 add-viewing-method.sql）');
+                } else {
+                    showToast('✅ 房源保存成功');
+                }
                 closePropertyModal();
                 
                 // 刷新列表
@@ -10354,6 +10783,16 @@
             document.getElementById('propArea').value = property.area || '';
             document.getElementById('propFloor').value = property.floor || '';
             document.getElementById('propDoorNumber').value = property.door_number || property.doorNumber || '';
+            // 看房方式（钥匙在中介时含中介名称与定位）
+            const viewingLat = property.viewing_agent_lat || property.viewingAgentLat || '';
+            const viewingLng = property.viewing_agent_lng || property.viewingAgentLng || '';
+            document.getElementById('propViewingMethod').value = property.viewing_method || property.viewingMethod || '';
+            document.getElementById('propViewingAgentName').value = property.viewing_agent_name || property.viewingAgentName || '';
+            document.getElementById('propViewingAgentLocation').value = property.viewing_agent_location || property.viewingAgentLocation || '';
+            document.getElementById('propViewingAgentLat').value = viewingLat;
+            document.getElementById('propViewingAgentLng').value = viewingLng;
+            document.getElementById('viewingAgentCoordTip').textContent = (viewingLat && viewingLng) ? `已保存定位：${viewingLat}, ${viewingLng}` : '';
+            handleViewingMethodChange();
             document.getElementById('propLandlordName').value = property.landlord_name || property.landlordName || '';
             document.getElementById('propLandlordWechat').value = property.landlord_wechat || property.landlordWechat || '';
             document.getElementById('propLandlordPhone').value = property.landlord_phone || property.landlordPhone || '';
