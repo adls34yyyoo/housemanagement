@@ -3612,7 +3612,10 @@
         console.log('window.Supabase:', typeof window.Supabase);
         console.log('window.supabase:', typeof window.supabase);
         
-        // 出租/出售房源：打开小区地图定位（高德，按“区域 + 小区名”搜索）
+        // 出租/出售房源：打开小区地图定位（百度地图，按“区域 + 小区名”搜索）
+        window.buildBaiduMapUrl = function(keyword) {
+            return `https://api.map.baidu.com/geocoder?address=${encodeURIComponent(keyword)}&output=html&src=housemanagement`;
+        };
         window.openCommunityLocation = function(propertyId) {
             const property = properties.find(p => String(p.id) === String(propertyId)) ||
                              agentProperties.find(p => String(p.id) === String(propertyId));
@@ -3625,8 +3628,11 @@
                 showToast('请先完善小区名称或区域');
                 return;
             }
-            const url = `https://uri.amap.com/search?keyword=${encodeURIComponent(keyword)}&src=housemanagement&coordinate=gaode&callnative=1`;
-            window.open(url, '_blank');
+            const url = window.buildBaiduMapUrl(keyword);
+            const opened = window.open(url, '_blank');
+            if (!opened) {
+                window.location.href = url;
+            }
         };
 
         // 打开房源详情 - 提前定义以确保在HTML解析时可用
