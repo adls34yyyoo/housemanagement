@@ -5337,10 +5337,12 @@
                             .replace(/室/g, '-').replace(/厅/g, '-').replace(/卫.*$/, '')
                             .replace(/[^0-9\-]/g, '');
                     }
-                    // 价格只保留数字（298w/296W/300万 → 298/296/300，4500元/月 → 4500）
+                    // 价格只保留数字（298w/296W/300万 → 298/296/300，4.5千 → 4500，4500元/月 → 4500）
                     if (merged.price !== undefined && merged.price !== null && String(merged.price).trim() !== '') {
-                        const priceDigits = String(merged.price).replace(/[^\d.]/g, '');
-                        merged.price = priceDigits ? String(parseFloat(priceDigits)) : '';
+                        const priceRaw = String(merged.price);
+                        const priceDigits = priceRaw.replace(/[^\d.]/g, '').replace(/\.$/, '');
+                        const priceNum = parseFloat(priceDigits) * (/千/.test(priceRaw) ? 1000 : 1);
+                        merged.price = Number.isFinite(priceNum) ? String(priceNum) : '';
                     }
                     // 门牌号分隔符统一成半角连字符（32_1503 → 32-1503）
                     if (merged.doorNumber) {
@@ -5834,6 +5836,8 @@
 
             // ========== 价格识别（增强版）==========
             if (!result.price) {
+                // 去掉千分位逗号（¥4,500 → ¥4500），避免金额被截断
+                const priceText = text.replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
                 const pricePatterns = [
                     // 优先匹配：出租/租金后面的金额（避免与装修混淆）
                     { re: /(?:出租|租金|月租|月租金|租价|房租)[\s:：]*(\d{2,6})(?!装修)/ },
@@ -5862,7 +5866,7 @@
                 ];
 
                 for (const pattern of pricePatterns) {
-                    const match = text.match(pattern.re);
+                    const match = priceText.match(pattern.re);
                     if (!match) continue;
                     const priceValue = parseFloat(match[1]) * (pattern.mul || 1);
                     // 排除明显不合理的价格（如装修类型数字）
@@ -6005,6 +6009,13 @@
                         }
                     }
                 }
+            }
+
+            // 价格兜底：无论来自规则还是训练数据，最终只保留数字
+            if (result.price !== '' && result.price !== null && result.price !== undefined) {
+                const priceDigits = String(result.price).replace(/[^\d.]/g, '').replace(/\.$/, '');
+                const priceNum = parseFloat(priceDigits);
+                result.price = Number.isFinite(priceNum) ? priceNum : '';
             }
 
             return result;
