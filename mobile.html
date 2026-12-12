@@ -5342,6 +5342,13 @@
                         const priceDigits = String(merged.price).replace(/[^\d.]/g, '');
                         merged.price = priceDigits ? String(parseFloat(priceDigits)) : '';
                     }
+                    // 门牌号分隔符统一成半角连字符（32_1503 → 32-1503）
+                    if (merged.doorNumber) {
+                        merged.doorNumber = String(merged.doorNumber)
+                            .replace(/[－_]/g, '-')
+                            .replace(/\s+/g, '')
+                            .trim();
+                    }
                     // 电话去掉空格与连字符（139 1543 5543 → 13915435543）
                     if (merged.landlordPhone) {
                         const phoneDigits = String(merged.landlordPhone).replace(/\D/g, '');
@@ -5571,8 +5578,8 @@
                     // 优先匹配：幢/号楼/室组合格式
                     /(\d{1,3})\s*幢\s*(\d{1,3})\s*号?\s*(\d{2,4})\s*(?:室|户)?/,
                     /(\d{1,3})\s*号楼?\s*(\d{2,4})\s*(?:室|户)?/,
-                    // 19-601 格式（必须是幢号-室号格式）
-                    /(?<!\d)(\d{1,3}[-－]\d{2,4})(?!\d)/,
+                    // 32-1503 格式（幢号-室号，兼容全角连字符和下划线）
+                    /(?<!\d)(\d{1,3}[-－_]\d{2,4})(?!\d)/,
                     // 6号701、19号602室 格式
                     /(\d{1,3})\s*号\s*(\d{2,4})\s*(?:室|户)?/,
                     // 19幢602室 格式
@@ -5584,9 +5591,9 @@
                     // 602室 格式（单独的房间号，前面不能是幢或号）
                     /(?<!幢|号)(\d{2,4})\s*室/,
                     // 门牌号：XXX 格式
-                    /门牌号[\s:：]*(\d{1,3}[-－]?\d{2,4})/,
+                    /门牌号[\s:：]*(\d{1,3}[-－_]?\d{2,4})/,
                     // 房间号：XXX 格式
-                    /房间[\s:：]*(\d{1,3}[-－]?\d{2,4})/
+                    /房间[\s:：]*(\d{1,3}[-－_]?\d{2,4})/
                 ];
 
                 for (const pattern of doorNumberPatterns) {
@@ -5608,6 +5615,8 @@
                         // 去除室、户、单元、楼等字样
                         doorNumber = doorNumber.replace(/(室|户|单元|楼)$/g, '');
                         doorNumber = doorNumber.replace(/\s+/g, '');
+                        // 分隔符统一成半角连字符（32_1503、32－1503 → 32-1503）
+                        doorNumber = doorNumber.replace(/[－_]/g, '-');
 
                         // 验证门牌号格式是否合理
                         const validPattern = /^\d{1,3}[-－]?\d{2,4}$|^\d{2,4}$/;
@@ -5816,7 +5825,7 @@
 
             // 门牌号（如 32-1503、20-1001）不能被误识别为户型
             if (result.layout && result.doorNumber) {
-                const doorKey = result.doorNumber.replace(/[－]/g, '-');
+                const doorKey = result.doorNumber.replace(/[－_]/g, '-');
                 if (result.layout === doorKey || result.layout.startsWith(doorKey + '-')) {
                     result.layout = '';
                 }
