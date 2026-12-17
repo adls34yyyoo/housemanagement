@@ -2139,6 +2139,16 @@
             display: block;
         }
 
+        /* 筛选面板内的下拉框：随内容展开，避免被面板滚动区域裁切 */
+        .searchable-select-dropdown.inline {
+            position: static;
+            top: auto;
+            left: auto;
+            right: auto;
+            margin-top: 4px;
+            box-shadow: none;
+        }
+
         .searchable-select-input {
             width: calc(100% - 24px);
             padding: 10px 12px;
@@ -2543,7 +2553,17 @@
                         </div>
                         <div class="filter-section">
                             <div class="filter-label">小区</div>
-                            <select class="filter-select" id="agentFilterCommunity">
+                            <div class="searchable-select" style="margin-bottom: 0;">
+                                <div class="searchable-select-trigger" onclick="toggleFilterCommunityDropdown('agentFilter')">
+                                    <span id="agentFilterCommunityDisplay">全部</span>
+                                    <span class="searchable-select-arrow" id="agentFilterCommunityArrow">▼</span>
+                                </div>
+                                <div class="searchable-select-dropdown inline" id="agentFilterCommunityDropdown">
+                                    <input type="text" id="agentFilterCommunitySearch" class="searchable-select-input" placeholder="搜索小区..." oninput="filterFilterCommunityOptions('agentFilter')">
+                                    <div class="searchable-select-options" id="agentFilterCommunityOptions"></div>
+                                </div>
+                            </div>
+                            <select id="agentFilterCommunity" style="display: none;">
                                 <option value="">全部</option>
                             </select>
                         </div>
@@ -2618,7 +2638,17 @@
                         </div>
                         <div class="filter-section">
                             <div class="filter-label">小区</div>
-                            <select class="filter-select" id="coopFilterCommunity">
+                            <div class="searchable-select" style="margin-bottom: 0;">
+                                <div class="searchable-select-trigger" onclick="toggleFilterCommunityDropdown('coopFilter')">
+                                    <span id="coopFilterCommunityDisplay">全部</span>
+                                    <span class="searchable-select-arrow" id="coopFilterCommunityArrow">▼</span>
+                                </div>
+                                <div class="searchable-select-dropdown inline" id="coopFilterCommunityDropdown">
+                                    <input type="text" id="coopFilterCommunitySearch" class="searchable-select-input" placeholder="搜索小区..." oninput="filterFilterCommunityOptions('coopFilter')">
+                                    <div class="searchable-select-options" id="coopFilterCommunityOptions"></div>
+                                </div>
+                            </div>
+                            <select id="coopFilterCommunity" style="display: none;">
                                 <option value="">全部</option>
                             </select>
                         </div>
@@ -5195,13 +5225,105 @@
             }
         }
 
+        // 筛选区小区下拉框（可搜索）：prefix 为 agentFilter / coopFilter
+        function renderFilterCommunityOptions(prefix, keyword) {
+            const select = document.getElementById(prefix + 'Community');
+            const container = document.getElementById(prefix + 'CommunityOptions');
+            if (!select || !container) return;
+
+            const kw = String(keyword || '').trim().toLowerCase();
+            const selected = select.value;
+            container.innerHTML = '';
+
+            const allOption = document.createElement('div');
+            allOption.className = 'searchable-select-option' + (selected ? '' : ' selected');
+            allOption.dataset.value = '';
+            allOption.textContent = '全部';
+            allOption.onclick = function() { selectFilterCommunity(prefix, ''); };
+            container.appendChild(allOption);
+
+            let matched = 0;
+            for (let i = 0; i < select.options.length; i++) {
+                const option = select.options[i];
+                if (!option.value) continue;
+                if (kw && option.value.toLowerCase().indexOf(kw) === -1) continue;
+                const item = document.createElement('div');
+                item.className = 'searchable-select-option' + (option.value === selected ? ' selected' : '');
+                item.dataset.value = option.value;
+                item.textContent = option.textContent;
+                item.onclick = function() { selectFilterCommunity(prefix, option.value); };
+                container.appendChild(item);
+                matched++;
+            }
+
+            if (matched === 0 && kw) {
+                const noResult = document.createElement('div');
+                noResult.className = 'searchable-select-option no-results';
+                noResult.textContent = '未找到匹配的小区';
+                container.appendChild(noResult);
+            }
+        }
+
+        function toggleFilterCommunityDropdown(prefix) {
+            const dropdown = document.getElementById(prefix + 'CommunityDropdown');
+            const arrow = document.getElementById(prefix + 'CommunityArrow');
+            if (!dropdown) return;
+            const willOpen = !dropdown.classList.contains('open');
+            if (willOpen) {
+                const search = document.getElementById(prefix + 'CommunitySearch');
+                if (search) search.value = '';
+                renderFilterCommunityOptions(prefix, '');
+            }
+            dropdown.classList.toggle('open', willOpen);
+            if (arrow) arrow.classList.toggle('open', willOpen);
+            if (willOpen) {
+                const search = document.getElementById(prefix + 'CommunitySearch');
+                if (search) setTimeout(function() { search.focus(); }, 0);
+            }
+        }
+
+        function closeFilterCommunityDropdown(prefix) {
+            const dropdown = document.getElementById(prefix + 'CommunityDropdown');
+            const arrow = document.getElementById(prefix + 'CommunityArrow');
+            if (dropdown) dropdown.classList.remove('open');
+            if (arrow) arrow.classList.remove('open');
+        }
+
+        function filterFilterCommunityOptions(prefix) {
+            const search = document.getElementById(prefix + 'CommunitySearch');
+            renderFilterCommunityOptions(prefix, search ? search.value : '');
+        }
+
+        function selectFilterCommunity(prefix, value) {
+            const select = document.getElementById(prefix + 'Community');
+            if (!select) return;
+            select.value = value || '';
+            syncFilterCommunityDisplay(prefix);
+            closeFilterCommunityDropdown(prefix);
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        function syncFilterCommunityDisplay(prefix) {
+            const select = document.getElementById(prefix + 'Community');
+            const display = document.getElementById(prefix + 'CommunityDisplay');
+            if (!select || !display) return;
+            display.textContent = select.value || '全部';
+        }
+
         // 点击下拉框以外区域时关闭
         document.addEventListener('click', function(e) {
-            const dropdown = document.getElementById('propCommunityDropdown');
-            if (!dropdown || !dropdown.classList.contains('open')) return;
-            const wrapper = dropdown.parentElement;
-            if (wrapper && wrapper.contains(e.target)) return;
-            closePropCommunityDropdown();
+            const targets = [
+                { dropdownId: 'propCommunityDropdown', close: closePropCommunityDropdown },
+                { dropdownId: 'agentFilterCommunityDropdown', close: function() { closeFilterCommunityDropdown('agentFilter'); } },
+                { dropdownId: 'coopFilterCommunityDropdown', close: function() { closeFilterCommunityDropdown('coopFilter'); } }
+            ];
+            targets.forEach(function(target) {
+                const dropdown = document.getElementById(target.dropdownId);
+                if (!dropdown || !dropdown.classList.contains('open')) return;
+                const wrapper = dropdown.parentElement;
+                if (wrapper && wrapper.contains(e.target)) return;
+                target.close();
+            });
         });
 
         // 初始化选项下拉框
@@ -8035,6 +8157,7 @@
             const communitySelect = document.getElementById('agentFilterCommunity');
             if (regionSelect) regionSelect.value = '';
             if (communitySelect) communitySelect.value = '';
+            syncFilterCommunityDisplay('agentFilter');
             filteredAgentProperties = [];
             renderAgentPropertyList();
         }
@@ -8116,6 +8239,7 @@
             const communitySelect = document.getElementById('coopFilterCommunity');
             if (regionSelect) regionSelect.value = '';
             if (communitySelect) communitySelect.value = '';
+            syncFilterCommunityDisplay('coopFilter');
             filteredCoopProperties = [];
             renderCoopPropertyList();
         }
@@ -9164,6 +9288,7 @@
                     agentCommunitySelect.innerHTML += `<option value="${community}">${community}</option>`;
                 });
                 console.log('代理房源小区下拉框已更新，选项数:', communities.length);
+                syncFilterCommunityDisplay('agentFilter');
             }
             
             // 初始化合作房源筛选选项
@@ -9183,6 +9308,7 @@
                     coopCommunitySelect.innerHTML += `<option value="${community}">${community}</option>`;
                 });
                 console.log('合作房源小区下拉框已更新，选项数:', communities.length);
+                syncFilterCommunityDisplay('coopFilter');
             }
             
             console.log('筛选选项初始化完成');
