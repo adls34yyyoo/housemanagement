@@ -5211,7 +5211,10 @@
             const select = document.getElementById('propCommunity');
             const display = document.getElementById('propCommunityDisplay');
             if (!select || !display) return;
-            display.textContent = select.value || '请选择小区';
+            // 未在下拉列表中命中时（如 AI 识别出的新小区），回退显示自定义输入框里的名字
+            const custom = document.getElementById('propCommunityCustom');
+            const customValue = (!select.value && custom) ? String(custom.value || '').trim() : '';
+            display.textContent = select.value || customValue || '请选择小区';
         }
 
         // 手动输入自定义小区时，清空下拉框选择，避免两者冲突
@@ -5219,10 +5222,8 @@
             const custom = document.getElementById('propCommunityCustom');
             const select = document.getElementById('propCommunity');
             if (!custom || !select) return;
-            if (custom.value.trim() && select.value) {
-                select.value = '';
-                syncPropCommunityDisplay();
-            }
+            if (custom.value.trim() && select.value) select.value = '';
+            syncPropCommunityDisplay();
         }
 
         // 筛选区小区下拉框（可搜索）：prefix 为 agentFilter / coopFilter
@@ -6204,6 +6205,8 @@
             // 规则2：门牌号前提取不到时，优先使用已有的小区列表进行匹配
             if (!result.community && optionsData.community && optionsData.community.length > 0) {
                 const normalizedText = text.replace(/\s/g, '');
+                let exactMatch = null;      // 文本中命中的最长小区名（"彩虹雅苑西苑"优先于"彩虹雅苑"）
+                let exactLength = 0;
                 let bestMatch = null;
                 let bestMatchScore = 0;
                 
@@ -6211,11 +6214,15 @@
                     if (!community) continue;
                     
                     const normalizedCommunity = community.replace(/\s/g, '');
+                    if (!normalizedCommunity) continue;
                     
-                    // 精确匹配
+                    // 精确匹配：取最长命中，不能按列表顺序抢占
                     if (normalizedText.includes(normalizedCommunity)) {
-                        result.community = community;
-                        break;
+                        if (normalizedCommunity.length > exactLength) {
+                            exactLength = normalizedCommunity.length;
+                            exactMatch = community;
+                        }
+                        continue;
                     }
                     
                     // 模糊匹配（包含关系）
@@ -6228,9 +6235,7 @@
                     }
                 }
                 
-                if (!result.community && bestMatch) {
-                    result.community = bestMatch;
-                }
+                result.community = exactMatch || bestMatch || result.community;
             }
 
             // 规则3：文本开头通常就是小区名（一般 4-6 个汉字），遇到楼层/面积等数字即止
@@ -8340,8 +8345,14 @@
                         }
                     };
 
-                    // 设置小区
-                    if (communityInput) communityInput.value = property.community || '';
+                    // 设置小区（列表外的小区名回填到自定义输入框，避免下拉保存丢失）
+                    if (communityInput) {
+                        communityInput.value = property.community || '';
+                        if (communityCustomInput) {
+                            communityCustomInput.value = (property.community && communityInput.value !== property.community) ? property.community : '';
+                        }
+                        syncPropCommunityDisplay();
+                    }
                     // 设置地区
                     if (regionInput) regionInput.value = property.region || '';
                     // 设置户型
@@ -11021,7 +11032,14 @@
                 priceLabel.textContent = '价格（元/月）';
             }
 
-            document.getElementById('propCommunity').value = property.community || '';
+            // 小区：列表内直接选中，列表外的名字回填到自定义输入框（select 无法保存列表外的值）
+            const communityValue = property.community || '';
+            const communitySelectEl = document.getElementById('propCommunity');
+            communitySelectEl.value = communityValue;
+            const communityCustomEl = document.getElementById('propCommunityCustom');
+            if (communityCustomEl) {
+                communityCustomEl.value = (communityValue && communitySelectEl.value !== communityValue) ? communityValue : '';
+            }
             syncPropCommunityDisplay();
             document.getElementById('propPrimarySchool').value = property.primarySchool || property.primary_school || '';
             document.getElementById('propMiddleSchool').value = property.middleSchool || property.middle_school || '';
