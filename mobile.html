@@ -3044,10 +3044,20 @@
                 <div class="form-group">
                     <label class="form-label">小区</label>
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <select class="form-select" id="propCommunity" style="flex: 1;">
+                        <div class="searchable-select" style="flex: 1; margin-bottom: 0;">
+                            <div class="searchable-select-trigger" onclick="togglePropCommunityDropdown()">
+                                <span id="propCommunityDisplay">请选择小区</span>
+                                <span class="searchable-select-arrow" id="propCommunityArrow">▼</span>
+                            </div>
+                            <div class="searchable-select-dropdown" id="propCommunityDropdown">
+                                <input type="text" id="propCommunitySearch" class="searchable-select-input" placeholder="搜索小区..." oninput="filterPropCommunityOptions()">
+                                <div class="searchable-select-options" id="propCommunityOptions"></div>
+                            </div>
+                        </div>
+                        <input type="text" class="form-input" id="propCommunityCustom" placeholder="自定义" style="width: 100px;" oninput="clearPropCommunityOnCustomInput()">
+                        <select id="propCommunity" style="display: none;">
                             <option value="">请选择小区</option>
                         </select>
-                        <input type="text" class="form-input" id="propCommunityCustom" placeholder="自定义" style="width: 100px;">
                     </div>
                 </div>
                 <div class="form-group">
@@ -5085,6 +5095,115 @@
             }
         }
 
+        // 房源表单小区下拉框：支持关键字搜索
+        function renderPropCommunityOptions(keyword) {
+            const optionsContainer = document.getElementById('propCommunityOptions');
+            const select = document.getElementById('propCommunity');
+            if (!optionsContainer || !select) return;
+
+            const kw = String(keyword || '').trim().toLowerCase();
+            const selected = select.value;
+            optionsContainer.innerHTML = '';
+
+            const emptyOption = document.createElement('div');
+            emptyOption.className = 'searchable-select-option' + (selected ? '' : ' selected');
+            emptyOption.dataset.value = '';
+            emptyOption.textContent = '请选择小区';
+            emptyOption.onclick = function() { selectPropCommunity(''); };
+            optionsContainer.appendChild(emptyOption);
+
+            let matched = 0;
+            for (let i = 0; i < select.options.length; i++) {
+                const option = select.options[i];
+                if (!option.value) continue;
+                if (kw && option.value.toLowerCase().indexOf(kw) === -1) continue;
+                const item = document.createElement('div');
+                item.className = 'searchable-select-option' + (option.value === selected ? ' selected' : '');
+                item.dataset.value = option.value;
+                item.textContent = option.textContent;
+                item.onclick = function() { selectPropCommunity(option.value); };
+                optionsContainer.appendChild(item);
+                matched++;
+            }
+
+            if (matched === 0 && kw) {
+                const noResult = document.createElement('div');
+                noResult.className = 'searchable-select-option no-results';
+                noResult.textContent = '未找到匹配的小区';
+                optionsContainer.appendChild(noResult);
+            }
+        }
+
+        function togglePropCommunityDropdown() {
+            const dropdown = document.getElementById('propCommunityDropdown');
+            const arrow = document.getElementById('propCommunityArrow');
+            if (!dropdown) return;
+            const willOpen = !dropdown.classList.contains('open');
+            if (willOpen) {
+                const search = document.getElementById('propCommunitySearch');
+                if (search) search.value = '';
+                renderPropCommunityOptions('');
+            }
+            dropdown.classList.toggle('open', willOpen);
+            if (arrow) arrow.classList.toggle('open', willOpen);
+            if (willOpen) {
+                const search = document.getElementById('propCommunitySearch');
+                if (search) setTimeout(function() { search.focus(); }, 0);
+            }
+        }
+
+        function closePropCommunityDropdown() {
+            const dropdown = document.getElementById('propCommunityDropdown');
+            const arrow = document.getElementById('propCommunityArrow');
+            if (dropdown) dropdown.classList.remove('open');
+            if (arrow) arrow.classList.remove('open');
+        }
+
+        function filterPropCommunityOptions() {
+            const search = document.getElementById('propCommunitySearch');
+            renderPropCommunityOptions(search ? search.value : '');
+        }
+
+        // 选中小区：写回隐藏的 select，并触发原有 change 逻辑（学区联动）
+        function selectPropCommunity(value) {
+            const select = document.getElementById('propCommunity');
+            if (!select) return;
+            select.value = value || '';
+            const custom = document.getElementById('propCommunityCustom');
+            if (custom && select.value) custom.value = '';
+            syncPropCommunityDisplay();
+            closePropCommunityDropdown();
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        // 代码直接改 select.value 后同步显示文字
+        function syncPropCommunityDisplay() {
+            const select = document.getElementById('propCommunity');
+            const display = document.getElementById('propCommunityDisplay');
+            if (!select || !display) return;
+            display.textContent = select.value || '请选择小区';
+        }
+
+        // 手动输入自定义小区时，清空下拉框选择，避免两者冲突
+        function clearPropCommunityOnCustomInput() {
+            const custom = document.getElementById('propCommunityCustom');
+            const select = document.getElementById('propCommunity');
+            if (!custom || !select) return;
+            if (custom.value.trim() && select.value) {
+                select.value = '';
+                syncPropCommunityDisplay();
+            }
+        }
+
+        // 点击下拉框以外区域时关闭
+        document.addEventListener('click', function(e) {
+            const dropdown = document.getElementById('propCommunityDropdown');
+            if (!dropdown || !dropdown.classList.contains('open')) return;
+            const wrapper = dropdown.parentElement;
+            if (wrapper && wrapper.contains(e.target)) return;
+            closePropCommunityDropdown();
+        });
+
         // 初始化选项下拉框
         function initSelectOptions() {
             // 初始化小区选择
@@ -5096,6 +5215,9 @@
                 option.textContent = community;
                 communitySelect.appendChild(option);
             });
+            // 同步可搜索下拉框
+            renderPropCommunityOptions('');
+            syncPropCommunityDisplay();
             
             // 添加小区选择变化事件监听器
             communitySelect.addEventListener('change', function() {
@@ -6390,6 +6512,7 @@
                 if (!foundExact) {
                     communityCustom.value = data.community;
                 }
+                syncPropCommunityDisplay();
                 
                 // 自动填充学区信息
                 if (communitySchoolMapping[data.community]) {
@@ -9969,6 +10092,7 @@
             document.getElementById('aiInput').value = '';
             document.getElementById('propCommunity').value = '';
             document.getElementById('propCommunityCustom').value = '';
+            syncPropCommunityDisplay();
             document.getElementById('propPrimarySchool').value = '';
             document.getElementById('propPrimarySchoolCustom').value = '';
             document.getElementById('propMiddleSchool').value = '';
@@ -10772,6 +10896,7 @@
             }
 
             document.getElementById('propCommunity').value = property.community || '';
+            syncPropCommunityDisplay();
             document.getElementById('propPrimarySchool').value = property.primarySchool || property.primary_school || '';
             document.getElementById('propMiddleSchool').value = property.middleSchool || property.middle_school || '';
             document.getElementById('propDecoration').value = property.decoration || '';
